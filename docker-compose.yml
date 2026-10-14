@@ -1,10 +1,15 @@
 services:
   db:
     image: postgres:15
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sewasetu -d sewasetu"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
     environment:
       POSTGRES_DB: sewasetu
       POSTGRES_USER: sewasetu
-      POSTGRES_PASSWORD: sewasetu123
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-only-change-me}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./app/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
@@ -17,18 +22,59 @@ services:
     environment:
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-change-me-before-deploying}
+      SECRET_KEY: ${SECRET_KEY:-local-only-change-me-replace-before-deploy}
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: sewasetu
+      DB_USER: sewasetu
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-local-only-change-me}
       # the address at which people reach this portal; stamped into sign-in tokens and
       # discovery documents, so it must be the public one when deployed
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
     depends_on:
-      - db
-      - smsgw
+      db:
+        condition: service_healthy
+      smsgw:
+        condition: service_started
     volumes:
       - uploads:/var/sewasetu/uploads
       - applogs:/var/log/sewasetu
 
+  agent:
+    build: ./agent
+    ports:
+      - "8080:8080"
+    environment:
+      DATABASE_URL: postgresql://sewasetu:${POSTGRES_PASSWORD:-local-only-change-me}@db:5432/sewasetu
+      PORTAL_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
+      PORTAL_JWKS_URL: http://app:8000/.well-known/jwks.json
+      CITIZEN_MCP_AUDIENCE: ${CITIZEN_MCP_AUDIENCE:-http://localhost:8080/mcp/citizen}
+      OFFICER_MCP_AUDIENCE: ${OFFICER_MCP_AUDIENCE:-http://localhost:8080/mcp/officer}
+      DEMO_MODE: ${DEMO_MODE:-false}
+      SEED_DEMO_PERSONAS: ${SEED_DEMO_PERSONAS:-false}
+      MIN_AGE: 60
+      SLA_DAYS: 15
+      SCHEME_DEADLINE: "2026-10-31T23:59:00"
+      EVAL_REPORT_DIR: /srv/sevasetu-agent/reports
+    volumes:
+      - evalreports:/srv/sevasetu-agent/reports
+    depends_on:
+      db:
+        condition: service_healthy
+      app:
+        condition: service_started
+    restart: unless-stopped
+
   scheduler:
     build: ./app
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: sewasetu
+      DB_USER: sewasetu
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-local-only-change-me}
+      SLA_DAYS: 15
+      SMS_GATEWAY_URL: http://smsgw:8025
     # Run the deemed-approval job once at startup (so a freshly restored
     # database is brought up to date), then hand over to cron for the nightly run.
     command: ["sh", "-c", "until python /app/scripts/deemed_approval.py; do sleep 5; done; exec cron -f"]
@@ -48,3 +94,4 @@ volumes:
   pgdata:
   uploads:
   applogs:
+  evalreports:

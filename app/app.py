@@ -33,6 +33,19 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 config = configparser.ConfigParser()
 config.read(os.path.join(BASE_DIR, "config", "app.ini"))
+# Environment overrides keep deployment credentials out of committed config files.
+_ENV_CONFIG = {
+    ("database", "host"): "DB_HOST", ("database", "port"): "DB_PORT",
+    ("database", "name"): "DB_NAME", ("database", "user"): "DB_USER",
+    ("database", "password"): "DB_PASSWORD",
+    ("app", "secret_key"): "SECRET_KEY", ("app", "sms_gateway_url"): "SMS_GATEWAY_URL",
+    ("app", "otp_validity_seconds"): "OTP_VALIDITY_SECONDS", ("app", "upload_dir"): "UPLOAD_DIR",
+    ("pension", "min_age"): "MIN_AGE", ("pension", "sla_days"): "SLA_DAYS",
+    ("pension", "scheme_deadline"): "SCHEME_DEADLINE",
+}
+for (section, key), env_name in _ENV_CONFIG.items():
+    if os.environ.get(env_name):
+        config.set(section, key, os.environ[env_name])
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY") or config.get("app", "secret_key")

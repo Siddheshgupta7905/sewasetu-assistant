@@ -24,6 +24,17 @@ CONFIG_PATH = os.path.join(BASE_DIR, "config", "app.ini")
 with open(CONFIG_PATH) as fh:
     config.read_file(fh)
 
+# Deployment environment overrides keep credentials out of committed config files.
+for (section, key), env_name in {
+    ("database", "host"): "DB_HOST", ("database", "port"): "DB_PORT",
+    ("database", "name"): "DB_NAME", ("database", "user"): "DB_USER",
+    ("database", "password"): "DB_PASSWORD",
+    ("pension", "sla_days"): "SLA_DAYS",
+    ("app", "sms_gateway_url"): "SMS_GATEWAY_URL",
+}.items():
+    if os.environ.get(env_name):
+        config.set(section, key, os.environ[env_name])
+
 SLA_DAYS = config.getint("pension", "sla_days")
 SMS_GATEWAY_URL = config.get("app", "sms_gateway_url")
 
